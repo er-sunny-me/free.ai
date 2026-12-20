@@ -13,8 +13,17 @@
 
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+
+// Simple CLI flags:
+//   node gateway.js --open     open the WebUI in a browser
+//   node gateway.js --server   listen on all interfaces (for a server / LAN)
+const ARGS = new Set(process.argv.slice(2));
+const SERVER_MODE = ARGS.has('--server') || process.env.GATEWAY_MODE === 'server';
+const OPEN_BROWSER = ARGS.has('--open') || process.env.OPEN_BROWSER === '1';
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MIME_TYPES = {
@@ -31,7 +40,7 @@ const MIME_TYPES = {
 // Configuration (environment variables, all optional)
 // ---------------------------------------------------------------------------
 const CONFIG = {
-  gatewayHost: process.env.GATEWAY_HOST || '127.0.0.1',
+  gatewayHost: process.env.GATEWAY_HOST || (SERVER_MODE ? '0.0.0.0' : '127.0.0.1'),
   gatewayPort: Number(process.env.GATEWAY_PORT || 3210),
   // Optional bearer key clients must send. Empty = no auth on the gateway.
   apiKey: process.env.GATEWAY_API_KEY || '',
@@ -43,6 +52,53 @@ const CONFIG = {
   opencodePort: Number(process.env.OPENCODE_PORT || 4096),
   opencodeBin: process.env.OPENCODE_BIN || 'opencode',
 };
+
+// Server mode: make sure there is an API key, so the gateway is never wide open.
+// The key is generated once and kept in .gateway-key for the next runs.
+if (SERVER_MODE && !CONFIG.apiKey) {
+  const keyFile = path.join(__dirname, '.gateway-key');
+  let key = '';
+  try {
+    if (fs.existsSync(keyFile)) key = fs.readFileSync(keyFile, 'utf8').trim();
+  } catch {
+    /* ignore */
+  }
+  if (!key) {
+    key = crypto.randomBytes(24).toString('base64url');
+    try {
+      fs.writeFileSync(keyFile, key + '\n');
+    } catch {
+      /* ignore */
+    }
+  }
+  CONFIG.apiKey = key;
+}
+
+/** Open a URL in the user's browser (or $BROWSER if set). */
+function openBrowser(url) {
+  try {
+    if (process.env.BROWSER) {
+      spawn(`${process.env.BROWSER} "${url}"`, { shell: true, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } else if (process.platform === 'win32') {
+      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } else {
+      spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    }
+  } catch {
+    /* the URL is printed anyway */
+  }
+}
+
+/** Non-internal IPv4 addresses, so a server can print shareable URLs. */
+function lanUrls(port) {
+  const urls = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const ni of list || []) {
+      if (ni.family === 'IPv4' && !ni.internal) urls.push(`http://${ni.address}:${port}`);
+    }
+  }
+  return urls;
+}
 
 let opencodeUrl = CONFIG.opencodeUrl || '';
 let opencodePassword = CONFIG.opencodePassword || '';
@@ -562,15 +618,20 @@ const server = http.createServer(async (req, res) => {
     );
 
     server.listen(CONFIG.gatewayPort, CONFIG.gatewayHost, () => {
-      const base = `http://${CONFIG.gatewayHost}:${CONFIG.gatewayPort}`;
+      const base = `http://127.0.0.1:${CONFIG.gatewayPort}`;
       console.log('');
       console.log('  OpenCode API Gateway is running');
+      console.log(`  Mode         : ${SERVER_MODE ? `server (listening on ${CONFIG.gatewayHost})` : 'local'}`);
       console.log(`  Gateway      : ${base}`);
+      if (SERVER_MODE) {
+        for (const url of lanUrls(CONFIG.gatewayPort)) console.log(`  On network   : ${url}`);
+      }
       console.log(`  OpenCode     : ${opencodeUrl} (${opencodeChild ? 'managed by gateway' : 'external'})`);
       console.log(`  Auth         : ${CONFIG.apiKey ? 'API key required (Authorization: Bearer ...)' : 'none'}`);
+      console.log(`  API key      : ${CONFIG.apiKey || '(anything, none required)'}`);
       console.log('');
       console.log('  Endpoints:');
-      console.log(`    GET  ${base}/                    (WebUI - open in a browser)`);
+      console.log(`    GET  ${base}/                    (WebUI - testing ke liye)`);
       console.log(`    GET  ${base}/health`);
       console.log(`    GET  ${base}/v1/models`);
       console.log(`    POST ${base}/v1/chat/completions   (OpenAI-compatible)`);
@@ -579,8 +640,8 @@ const server = http.createServer(async (req, res) => {
       console.log('');
       console.log('  Point any IDE / tool at the gateway:');
       console.log(`    Base URL: ${base}/v1`);
-      console.log(`    API key : ${CONFIG.apiKey || '(anything, none required)'}`);
       console.log('');
+      if (OPEN_BROWSER) openBrowser(base);
     });
   } catch (err) {
     console.error(`Failed to start: ${err.message}`);

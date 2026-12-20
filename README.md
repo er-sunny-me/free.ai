@@ -1,4 +1,4 @@
-# free.ai
+# OpenCode API Gateway
 
 Ek chhota sa gateway jo **OpenCode CLI** ko backend me chalata hai (`opencode serve`) aur uske
 saamne ek **OpenAI-compatible API** deta hai. Matlab aap kisi bhi IDE / tool / script se
@@ -13,25 +13,46 @@ Any IDE / app  --(OpenAI API)-->  gateway (this project)  -->  opencode serve  -
 
 Zero dependencies: sirf Node.js (>= 18) aur `opencode` CLI chahiye.
 
-## Quick start
+## Quick start (one click / one command)
+
+Koi install step nahi hai - zero dependencies, sirf Node.js (>= 18) aur `opencode` CLI chahiye.
+
+**Local machine:**
+
+- Windows: `start.cmd` par double-click
+- Linux / macOS: `./start.sh`
+
+Ye gateway start karta hai aur browser me WebUI khol deta hai.
+
+**Server pe (LAN / remote machines ke liye):**
 
 ```powershell
-# 1. Models / providers dekhein (OpenCode se)
-opencode models
-
-# 2. Gateway start karein (ye khud `opencode serve` spawn karega)
-npm start
+start.cmd server        # Windows
+./start.sh server       # Linux / macOS
 ```
 
-Aapko kuch is tarah ka output milega:
+Ye poore network pe listen karta hai (`0.0.0.0`), ek API key automatically generate karke
+`.gateway-key` file me save karta hai, aur share karne wale URLs print karta hai:
 
 ```
-  OpenCode API Gateway is running
+  Mode         : server (listening on 0.0.0.0)
   Gateway      : http://127.0.0.1:3210
-  OpenCode     : http://127.0.0.1:4096 (managed by gateway)
-  ...
-    POST http://127.0.0.1:3210/v1/chat/completions   (OpenAI-compatible)
+  On network   : http://192.168.1.10:3210
+  API key      : <generated key>
 ```
+
+Doosri machine / IDE se phir `http://<server-ip>:3210/v1` ko Base URL ki tarah use karein
+aur API key `Authorization: Bearer <key>` header me bhejein.
+
+**Manual start:**
+
+```powershell
+opencode models     # models / providers dekhein (OpenCode se)
+npm start           # gateway (khud `opencode serve` spawn karta hai)
+npm test            # API test suite
+```
+
+> Note: WebUI sirf testing / debugging ke liye hai. Real use ke liye API (`/v1/...`) use karein.
 
 ## IDE / client me kaise use karein
 
@@ -66,7 +87,7 @@ jo yahan test hoga wahi kisi bhi IDE me kaam karega.
 | GET    | `/health`              | Gateway aur OpenCode server ka status                                      |
 | GET    | `/v1/models`           | Available models (OpenAI format)                                           |
 | POST   | `/v1/chat/completions` | OpenAI-compatible chat; `stream: true` bhi supported. Internally ek short-lived session use karta hai, isliye free models bhi kaam karte hain |
-| POST   | `/api/generate`        | Raw one-shot: `{ "prompt": "...", "model": { "providerID": "...", "id": "..." } }` (direct generate API â€” free models pe iska apna quota lag sakta hai) |
+| POST   | `/api/generate`        | Raw one-shot: `{ "prompt": "...", "model": { "providerID": "...", "id": "..." } }` (direct generate API — free models pe iska apna quota lag sakta hai) |
 | ANY    | `/opencode/*`          | Poora OpenCode HTTP API direct (sessions, files, PTY, events, ...)          |
 
 ## Examples
@@ -136,7 +157,7 @@ free-model API quota ki wajah se hota hai, gateway ke code ki wajah se nahi:
 - Direct generate API (`/api/experimental/generate/text`, yani `/api/generate` route) ka apna
   free quota hai jo jaldi khatam hota hai.
 - Isliye `/v1/chat/completions` internally **session-based generation**
-  (`/api/session/{id}/generate`) use karta hai â€” wahi raasta jo OpenCode CLI khud use karta
+  (`/api/session/{id}/generate`) use karta hai — wahi raasta jo OpenCode CLI khud use karta
   hai. Isse free models normally kaam karte hain.
 - Agar kisi route pe phir bhi 429 aaye: thodi der wait karein (quota window reset hota hai),
   apna provider key add karein (`opencode auth login`), ya OpenCode Go subscribe karein.

@@ -6,6 +6,8 @@
   "main": "gateway.js",
   "scripts": {
     "start": "node gateway.js",
+    "start:open": "node gateway.js --open",
+    "server": "node gateway.js --server",
     "test": "node test.js"
   },
   "engines": {
